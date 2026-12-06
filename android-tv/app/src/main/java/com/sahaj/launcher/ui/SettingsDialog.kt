@@ -232,7 +232,12 @@ class SettingsDialog(
         preview.orientation = LinearLayout.HORIZONTAL
         preview.gravity = Gravity.CENTER
         preview.background = Ui.shape(context, theme.background, 8)
-        for (chip in listOf(theme.accent, Color.parseColor("#e0e8d9"), Color.parseColor("#e7e7f2"))) {
+        val chips = if (theme.isDark) {
+            listOf(theme.accent, Color.parseColor("#333333"), Color.parseColor("#ffffff"))
+        } else {
+            listOf(theme.accent, Color.parseColor("#e0e8d9"), Color.parseColor("#e7e7f2"))
+        }
+        for (chip in chips) {
             val view = View(context)
             view.background = Ui.shape(context, chip, 6)
             val params = LinearLayout.LayoutParams(context.dp(28), context.dp(20))
@@ -246,10 +251,11 @@ class SettingsDialog(
         val line = LinearLayout(context)
         line.orientation = LinearLayout.HORIZONTAL
         line.gravity = Gravity.CENTER_VERTICAL
-        val name = Ui.text(context, 14f, Palette.TEXT, medium = true)
+        val nameColor = if (theme.isDark) Color.WHITE else Palette.TEXT
+        val name = Ui.text(context, 14f, nameColor, medium = true)
         binder.bind(name, theme.nameKey)
         line.addView(name, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val check = Ui.icon(context, R.drawable.ic_check, Palette.TEXT)
+        val check = Ui.icon(context, R.drawable.ic_check, nameColor)
         line.addView(check, LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
         root.addView(line, marginTop(8))
 
@@ -267,10 +273,15 @@ class SettingsDialog(
     private fun updateThemeCards() {
         for (item in themeCards) {
             val chosen = item.theme.id == prefs.themeId
-            val border = if (chosen) Palette.THEME_SELECTED_BORDER else Palette.THEME_BORDER
+            val border = if (chosen) {
+                if (item.theme.isDark) Color.parseColor("#81c784") else Palette.THEME_SELECTED_BORDER
+            } else {
+                if (item.theme.isDark) Color.parseColor("#333333") else Palette.THEME_BORDER
+            }
+            val focusRing = if (item.theme.isDark) Color.parseColor("#81c784") else Palette.FOCUS_RING
             item.root.background = Ui.focusStates(
                 Ui.shape(context, item.theme.surface, 16, border, 2),
-                Ui.shape(context, item.theme.surface, 16, Palette.FOCUS_RING, 4),
+                Ui.shape(context, item.theme.surface, 16, focusRing, 4),
             )
             item.check.visibility = if (chosen) View.VISIBLE else View.INVISIBLE
         }

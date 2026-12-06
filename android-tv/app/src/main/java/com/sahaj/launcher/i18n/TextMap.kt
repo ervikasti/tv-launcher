@@ -111,7 +111,7 @@ object TextMap {
             EN to "Wi-Fi settings could not be opened from here. Please open your TV's own Settings to check the network.",
         ),
         Keys.BACK_HOME to mapOf(
-            HI to "होम पर वापस जाएँ",
+            HI to "घर पर वापस जाएँ",
             EN to "Back to home",
         ),
 
@@ -152,6 +152,10 @@ object TextMap {
         Keys.THEME_SAND to mapOf(
             HI to "नरम सुनहरा",
             EN to "Soft Sand",
+        ),
+        Keys.THEME_NIGHT to mapOf(
+            HI to "गहरा काला",
+            EN to "Midnight Black",
         ),
         // ---- "Choose apps" tab ----
         Keys.TAB_APPS to mapOf(

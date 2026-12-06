@@ -106,6 +106,9 @@ class HomeScreen(
         glowRight.setImageDrawable(Ui.glow(theme.wash, context.dp(405)))
         pointerColor = theme.accent
         for (tile in tiles) tile.setPointerColor(pointerColor)
+        titleView.setTextColor(theme.textColor)
+        descView.setTextColor(theme.textSoft)
+        header.applyTheme(theme)
     }
 
     /** Switches bigger / normal text on the title and tile labels. */

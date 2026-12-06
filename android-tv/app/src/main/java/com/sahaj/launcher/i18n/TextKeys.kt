@@ -46,6 +46,7 @@ object Keys {
     const val THEME_SAGE = "theme_sage"
     const val THEME_SKY = "theme_sky"
     const val THEME_SAND = "theme_sand"
+    const val THEME_NIGHT = "theme_night"
     // ---- Settings: "Choose apps" tab ----
     const val TAB_APPS = "tab_apps"
     const val APPS_HINT = "apps_hint"

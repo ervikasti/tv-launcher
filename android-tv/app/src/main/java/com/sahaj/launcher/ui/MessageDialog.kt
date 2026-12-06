@@ -37,7 +37,7 @@ class MessageDialog(
         card.background = Ui.shape(context, theme.surface, 28)
 
         // Title
-        val titleView = Ui.text(context, 22f, Palette.TEXT, medium = true)
+        val titleView = Ui.text(context, 22f, theme.textColor, medium = true)
         titleView.text = title
         card.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
 
@@ -61,7 +61,7 @@ class MessageDialog(
         }
 
         // Message
-        val body = Ui.text(context, 15f, Palette.TEXT_MUTED)
+        val body = Ui.text(context, 15f, theme.textMuted)
         body.text = message
         val bodyParams = LinearLayout.LayoutParams(MATCH, WRAP)
         bodyParams.topMargin = context.dp(18)
@@ -72,9 +72,10 @@ class MessageDialog(
         button.orientation = LinearLayout.HORIZONTAL
         button.gravity = Gravity.CENTER
         Ui.makeFocusable(button)
+        val buttonBg = if (theme.isDark) Color.parseColor("#388e3c") else Palette.BADGE
         button.background = Ui.focusStates(
-            Ui.shape(context, Palette.BADGE, 12),
-            Ui.shape(context, Palette.BADGE, 12, Palette.TILE_FOCUS_RING, 4),
+            Ui.shape(context, buttonBg, 12),
+            Ui.shape(context, buttonBg, 12, Palette.TILE_FOCUS_RING, 4),
         )
         button.addView(
             Ui.icon(context, R.drawable.ic_home, Color.WHITE),
