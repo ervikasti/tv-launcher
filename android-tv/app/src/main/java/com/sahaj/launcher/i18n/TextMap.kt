@@ -235,5 +235,31 @@ object TextMap {
             HI to "आपकी पसंद इस डिवाइस पर सहेजी जाती है।",
             EN to "Your preferences are saved on this device.",
         ),
+
+        // ===================== PANCHANG BANNER =====================
+        Keys.PANCHANG_SUNRISE to mapOf(
+            HI to "सूर्योदय",
+            EN to "Sunrise",
+        ),
+        Keys.PANCHANG_SUNSET to mapOf(
+            HI to "सूर्यास्त",
+            EN to "Sunset",
+        ),
+        Keys.PANCHANG_VARA to mapOf(
+            HI to "वार",
+            EN to "Day",
+        ),
+        Keys.PANCHANG_NAKSHATRA to mapOf(
+            HI to "नक्षत्र",
+            EN to "Nakshatra",
+        ),
+        Keys.PANCHANG_ABHIJIT_TITLE to mapOf(
+            HI to "अभिजीत मुहूर्त • शुभ",
+            EN to "Abhijit Muhurat • Auspicious",
+        ),
+        Keys.PANCHANG_RAHU_TITLE to mapOf(
+            HI to "राहु काल • अशुभ",
+            EN to "Rahu Kaal • Inauspicious",
+        ),
     )
 }

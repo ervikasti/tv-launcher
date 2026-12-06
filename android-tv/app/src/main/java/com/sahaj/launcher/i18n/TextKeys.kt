@@ -67,4 +67,12 @@ object Keys {
     const val LANG_ENGLISH = "lang_english"
     const val LARGE_TEXT = "large_text"
     const val PREFS_SAVED = "prefs_saved"
+
+    // ---- Panchang Banner ----
+    const val PANCHANG_SUNRISE = "panchang_sunrise"
+    const val PANCHANG_SUNSET = "panchang_sunset"
+    const val PANCHANG_VARA = "panchang_vara"
+    const val PANCHANG_NAKSHATRA = "panchang_nakshatra"
+    const val PANCHANG_ABHIJIT_TITLE = "panchang_abhijit_title"
+    const val PANCHANG_RAHU_TITLE = "panchang_rahu_title"
 }

@@ -61,6 +61,7 @@ class HomeScreen(
     private val scroller = HorizontalScrollView(context)   // lets the row scroll sideways
     private val row = LinearLayout(context)                // holds the tiles
     private val header: HeaderBar
+    private val panchangView: PanchangView
 
     init {
         view.clipChildren = false
@@ -84,13 +85,22 @@ class HomeScreen(
             onFocusChanged = { applySelection() },
         )
 
-        // Vertical stack: top bar, then the centre area that fills the rest.
+        panchangView = PanchangView(context, binder)
+
+        // Vertical stack: top bar, centre app area, bottom Panchang strip.
         val column = LinearLayout(context)
         column.orientation = LinearLayout.VERTICAL
         column.clipChildren = false
         column.clipToPadding = false
         column.addView(header.view, LinearLayout.LayoutParams(MATCH, WRAP))
         column.addView(buildCenter(), LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        val panchangParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        panchangParams.leftMargin = context.dp(48)
+        panchangParams.rightMargin = context.dp(48)
+        panchangParams.bottomMargin = context.dp(20)
+        column.addView(panchangView.view, panchangParams)
+
         view.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
 
         fillRow()
@@ -109,6 +119,7 @@ class HomeScreen(
         titleView.setTextColor(theme.textColor)
         descView.setTextColor(theme.textSoft)
         header.applyTheme(theme)
+        panchangView.applyTheme(theme)
     }
 
     /** Switches bigger / normal text on the title and tile labels. */
@@ -124,12 +135,14 @@ class HomeScreen(
         binder.refresh()
         tileBinder.refresh()
         selectionBinder.refresh()
+        panchangView.refresh()
     }
 
     /** Called every minute (and on resume): updates clock, date and internet status. */
     fun refreshClockAndNetwork() {
         header.setOnline(NetworkUtil.isOnline(context))
         binder.refresh()
+        panchangView.refresh()
     }
 
     /** Finds the default index: YouTube if present, otherwise the center app tile. */

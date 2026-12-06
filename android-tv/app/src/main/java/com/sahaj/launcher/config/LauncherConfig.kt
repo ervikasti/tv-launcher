@@ -1,10 +1,18 @@
 package com.sahaj.launcher.config
 
+import com.sahaj.launcher.BuildConfig
+
 /**
  * Simple knobs you can change without touching any other code.
  * (All sizes are in "dp", the TV-independent size unit.)
  */
 object LauncherConfig {
+    /** Live Vercel API Endpoint URL for Panchang data. */
+    val PANCHANG_API_URL: String get() = BuildConfig.PANCHANG_API_URL
+
+    /** Vercel Deployment Protection Automation Bypass Secret. */
+    val VERCEL_BYPASS_KEY: String get() = BuildConfig.VERCEL_BYPASS_KEY
+
     /** Which app tile is selected when the launcher opens (0 = first). */
     const val DEFAULT_SELECTED_INDEX = 0
 

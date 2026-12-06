@@ -28,4 +28,12 @@ object Palette {
     val THEME_SELECTED_BORDER = Color.parseColor("#526b46")
     val TOGGLE_ROW = Color.parseColor("#eceee4")
     val TOGGLE_OFF = Color.parseColor("#929987")
+
+    // Panchang colors
+    val PANCHANG_GREEN_TITLE = Color.parseColor("#2e5b29")
+    val PANCHANG_ABHIJIT_BG = Color.parseColor("#e5ece0")
+    val PANCHANG_ABHIJIT_TEXT = Color.parseColor("#22401d")
+    val PANCHANG_RAHU_BG = Color.parseColor("#eee7dc")
+    val PANCHANG_RAHU_TEXT = Color.parseColor("#403527")
+    val PANCHANG_DIVIDER = Color.parseColor("#dce0d2")
 }

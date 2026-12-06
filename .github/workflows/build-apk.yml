@@ -2,9 +2,13 @@
 #
 # How to use:
 #   1. Push this repository to GitHub (the "android-tv" folder + this file).
-#   2. Open the "Actions" tab -> "Build Android TV APK" -> latest run.
+#   2. Set GitHub Repository Secrets:
+#      Go to Settings -> Secrets and variables -> Actions -> New repository secret:
+#      - PANCHANG_API_URL
+#      - VERCEL_BYPASS_KEY
+#   3. Open the "Actions" tab -> "Build Android TV APK" -> latest run.
 #      (Or press "Run workflow" to build on demand.)
-#   3. Scroll to "Artifacts" and download "sahaj-launcher-apk". Unzip it to get the .apk files.
+#   4. Scroll to "Artifacts" and download "sahaj-launcher-apk". Unzip it to get the .apk files.
 name: Build Android TV APK
 
 on:
@@ -32,6 +36,9 @@ jobs:
 
       - name: Build the APK files
         working-directory: android-tv
+        env:
+          PANCHANG_API_URL: ${{ secrets.PANCHANG_API_URL }}
+          VERCEL_BYPASS_KEY: ${{ secrets.VERCEL_BYPASS_KEY }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease assembleDebug --no-daemon
