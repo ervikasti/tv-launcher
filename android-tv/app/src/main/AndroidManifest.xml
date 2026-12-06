@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Needed only to show "Internet connected / not connected" in the top-left. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- TV app: no touch screen needed. -->
@@ -26,7 +26,8 @@
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
-        android:theme="@style/Theme.Sahaj">
+        android:theme="@style/Theme.Sahaj"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

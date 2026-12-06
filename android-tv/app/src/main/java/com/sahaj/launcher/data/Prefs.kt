@@ -37,10 +37,36 @@ class Prefs(context: Context) {
             editor.apply()
         }
 
+    /** Latitude fetched via IP location. */
+    var latitude: Double?
+        get() {
+            val str = store.getString(KEY_LATITUDE, null) ?: return null
+            return try { java.lang.Double.parseDouble(str) } catch (_: Exception) { null }
+        }
+        set(value) {
+            val editor = store.edit()
+            if (value == null) editor.remove(KEY_LATITUDE) else editor.putString(KEY_LATITUDE, value.toString())
+            editor.apply()
+        }
+
+    /** Longitude fetched via IP location. */
+    var longitude: Double?
+        get() {
+            val str = store.getString(KEY_LONGITUDE, null) ?: return null
+            return try { java.lang.Double.parseDouble(str) } catch (_: Exception) { null }
+        }
+        set(value) {
+            val editor = store.edit()
+            if (value == null) editor.remove(KEY_LONGITUDE) else editor.putString(KEY_LONGITUDE, value.toString())
+            editor.apply()
+        }
+
     private companion object {
         const val KEY_APPS = "apps"
         const val KEY_LANGUAGE = "language"
         const val KEY_THEME = "theme"
         const val KEY_LARGE = "large_text"
+        const val KEY_LATITUDE = "latitude"
+        const val KEY_LONGITUDE = "longitude"
     }
 }

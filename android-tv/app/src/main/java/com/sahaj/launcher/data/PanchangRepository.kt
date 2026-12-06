@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.sahaj.launcher.config.LauncherConfig
+import com.sahaj.launcher.util.IpLocationUtil
 import com.sahaj.launcher.util.NetworkUtil
 import com.sahaj.launcher.util.PanchangData
 import com.sahaj.launcher.util.PanchangUtil
@@ -16,6 +17,7 @@ import java.util.concurrent.Executors
 
 /**
  * Handles fetching live Panchang data from a remote API endpoint asynchronously,
+ * incorporating IP-based geographic location (latitude and longitude), and
  * falling back gracefully to local calculations if offline or request fails.
  */
 object PanchangRepository {
@@ -26,7 +28,7 @@ object PanchangRepository {
     private var cachedData: PanchangData? = null
 
     /**
-     * Fetches Panchang data asynchronously.
+     * Fetches Panchang data asynchronously using the TV's IP location.
      * [apiUrl] optional endpoint URL (defaults to LauncherConfig.PANCHANG_API_URL).
      * Returns results via [callback] on the main UI thread.
      */
@@ -38,10 +40,36 @@ object PanchangRepository {
         executor.execute {
             var data: PanchangData? = null
 
-            val targetUrl: String = if (apiUrl != null && apiUrl.length > 0) apiUrl else LauncherConfig.PANCHANG_API_URL
+            val baseApiUrl: String = if (apiUrl != null && apiUrl.length > 0) apiUrl else LauncherConfig.PANCHANG_API_URL
 
-            if (targetUrl.length > 0 && NetworkUtil.isOnline(context)) {
+            if (baseApiUrl.length > 0 && NetworkUtil.isOnline(context)) {
+                val prefs = Prefs(context)
+
+                // 1. Fetch TV's latitude and longitude via IP address geolocation
+                val location = IpLocationUtil.fetchLocationByIp()
+                val lat: Double?
+                val lon: Double?
+
+                if (location != null) {
+                    prefs.latitude = location.latitude
+                    prefs.longitude = location.longitude
+                    lat = location.latitude
+                    lon = location.longitude
+                } else {
+                    lat = prefs.latitude
+                    lon = prefs.longitude
+                }
+
+                // 2. Append latitude and longitude query parameters to API URL
+                val targetUrl = appendCoordinatesToUrl(baseApiUrl, lat, lon)
+
+                // 3. Make the Panchang API call
                 data = downloadPanchangFromApi(targetUrl)
+
+                // Fallback attempt with base URL if specific coordinates URL request failed
+                if (data == null && targetUrl != baseApiUrl) {
+                    data = downloadPanchangFromApi(baseApiUrl)
+                }
             }
 
             // Fallback to local Panchang calculations if API call fails or is null
@@ -59,6 +87,15 @@ object PanchangRepository {
     /** Returns currently cached data if available, or computes local Panchang. */
     fun getPanchangOrFallback(): PanchangData {
         return cachedData ?: PanchangUtil.getTodayPanchang()
+    }
+
+    private fun appendCoordinatesToUrl(baseUrl: String, lat: Double?, lon: Double?): String {
+        if (lat == null || lon == null) return baseUrl
+
+        if (baseUrl.indexOf("lat=") >= 0 || baseUrl.indexOf("latitude=") >= 0) return baseUrl
+
+        val separator = if (baseUrl.indexOf("?") >= 0) "&" else "?"
+        return "$baseUrl${separator}lat=$lat&lon=$lon&latitude=$lat&longitude=$lon"
     }
 
     private fun downloadPanchangFromApi(apiUrl: String): PanchangData? {
