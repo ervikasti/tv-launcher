@@ -21,6 +21,8 @@ data class LocationCoordinates(
  */
 object IpLocationUtil {
 
+    private const val USER_AGENT = "Mozilla/5.0 (Android TV; SahajTVLauncher/1.0)"
+
     /**
      * Fetches latitude and longitude using the device's public IP address.
      * Tries multiple IP geolocation APIs for resilience.
@@ -40,6 +42,7 @@ object IpLocationUtil {
             val url = URL("http://ip-api.com/json/?fields=status,lat,lon,city,regionName,country")
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", USER_AGENT)
             connection.connectTimeout = 4000
             connection.readTimeout = 4000
 
@@ -68,7 +71,7 @@ object IpLocationUtil {
                     } else null
                 } else null
             } else null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         } finally {
             connection?.disconnect()
@@ -81,7 +84,7 @@ object IpLocationUtil {
             val url = URL("https://ipapi.co/json/")
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
             connection.connectTimeout = 4000
             connection.readTimeout = 4000
 
@@ -108,7 +111,7 @@ object IpLocationUtil {
                     )
                 } else null
             } else null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         } finally {
             connection?.disconnect()
@@ -121,6 +124,7 @@ object IpLocationUtil {
             val url = URL("https://ipinfo.io/json")
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", USER_AGENT)
             connection.connectTimeout = 4000
             connection.readTimeout = 4000
 
@@ -135,13 +139,13 @@ object IpLocationUtil {
                 reader.close()
 
                 val json = JSONObject(sb.toString())
-                val loc = json.optString("loc", "")
-                val commaPos = loc.indexOf(",")
+                val locStr = json.optString("loc", "") as java.lang.String
+                val commaPos = locStr.indexOf(",")
                 if (commaPos > 0) {
-                    val latStr = loc.substring(0, commaPos)
-                    val lonStr = loc.substring(commaPos + 1)
-                    val lat = latStr.toDoubleOrNull()
-                    val lon = lonStr.toDoubleOrNull()
+                    val latStr = locStr.substring(0, commaPos)
+                    val lonStr = locStr.substring(commaPos + 1)
+                    val lat = try { java.lang.Double.parseDouble(latStr) } catch (_: Exception) { null }
+                    val lon = try { java.lang.Double.parseDouble(lonStr) } catch (_: Exception) { null }
                     if (lat != null && lon != null) {
                         LocationCoordinates(
                             latitude = lat,
@@ -153,10 +157,11 @@ object IpLocationUtil {
                     } else null
                 } else null
             } else null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         } finally {
             connection?.disconnect()
         }
     }
 }
+
