@@ -7,16 +7,6 @@ if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
 
-val panchangApiUrl: String = System.getenv("PANCHANG_API_URL")
-    ?: (project.findProperty("PANCHANG_API_URL") as? String)
-    ?: localProperties.getProperty("PANCHANG_API_URL")
-    ?: "https://launcher-backend-vikas-projects-b15dd659.vercel.app/api/panchang"
-
-val vercelBypassKey: String = System.getenv("VERCEL_BYPASS_KEY")
-    ?: (project.findProperty("VERCEL_BYPASS_KEY") as? String)
-    ?: localProperties.getProperty("VERCEL_BYPASS_KEY")
-    ?: ""
-
 // Build settings for the launcher app.
 plugins {
     id("com.android.application")
@@ -37,9 +27,6 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-
-        buildConfigField("String", "PANCHANG_API_URL", "\"$panchangApiUrl\"")
-        buildConfigField("String", "VERCEL_BYPASS_KEY", "\"$vercelBypassKey\"")
     }
 
     buildTypes {

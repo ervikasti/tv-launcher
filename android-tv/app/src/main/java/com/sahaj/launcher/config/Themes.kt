@@ -28,6 +28,14 @@ data class LauncherTheme(
 object Themes {
     val all: List<LauncherTheme> = listOf(
         LauncherTheme(
+            id = "night", nameKey = Keys.THEME_NIGHT,
+            background = Color.parseColor("#000000"), surface = Color.parseColor("#181818"),
+            accent = Color.parseColor("#388e3c"), glow = Color.parseColor("#142414"), wash = Color.parseColor("#141424"),
+            textColor = Color.parseColor("#ffffff"), textSoft = Color.parseColor("#d0d0d0"),
+            textMuted = Color.parseColor("#a0a0a0"), clockPeriod = Color.parseColor("#b0b0b0"),
+            isDark = true,
+        ),
+        LauncherTheme(
             id = "ivory", nameKey = Keys.THEME_IVORY,
             background = Color.parseColor("#f7f6ef"), surface = Color.parseColor("#faf8f2"),
             accent = Color.parseColor("#405b36"), glow = Color.parseColor("#e7ebd9"), wash = Color.parseColor("#ebe6d9"),
@@ -47,16 +55,8 @@ object Themes {
             background = Color.parseColor("#f2e8db"), surface = Color.parseColor("#faf4eb"),
             accent = Color.parseColor("#725339"), glow = Color.parseColor("#e8d6bb"), wash = Color.parseColor("#efdfd2"),
         ),
-        LauncherTheme(
-            id = "night", nameKey = Keys.THEME_NIGHT,
-            background = Color.parseColor("#000000"), surface = Color.parseColor("#181818"),
-            accent = Color.parseColor("#388e3c"), glow = Color.parseColor("#142414"), wash = Color.parseColor("#141424"),
-            textColor = Color.parseColor("#ffffff"), textSoft = Color.parseColor("#d0d0d0"),
-            textMuted = Color.parseColor("#a0a0a0"), clockPeriod = Color.parseColor("#b0b0b0"),
-            isDark = true,
-        ),
     )
 
-    /** Finds a theme by id; falls back to the first theme if the id is unknown. */
+    /** Finds a theme by id; falls back to the default black theme if the id is unknown. */
     fun byId(id: String): LauncherTheme = all.firstOrNull { it.id == id } ?: all[0]
 }

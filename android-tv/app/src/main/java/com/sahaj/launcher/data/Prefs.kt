@@ -15,9 +15,9 @@ class Prefs(context: Context) {
         get() = store.getString(KEY_LANGUAGE, Lang.HI) ?: Lang.HI
         set(value) = store.edit().putString(KEY_LANGUAGE, value).apply()
 
-    /** Theme id, see Themes.kt. */
+    /** Theme id, see Themes.kt. Default is black theme ("night"). */
     var themeId: String
-        get() = store.getString(KEY_THEME, "ivory") ?: "ivory"
+        get() = store.getString(KEY_THEME, "night") ?: "night"
         set(value) = store.edit().putString(KEY_THEME, value).apply()
 
     /** True = bigger labels on the app tiles. */

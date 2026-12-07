@@ -162,9 +162,9 @@ class PanchangView(
         binder.bind(nakshatraLabelView, Keys.PANCHANG_NAKSHATRA)
     }
 
-    fun refresh(apiUrl: String? = null) {
+    fun refresh() {
         updateDisplay(PanchangRepository.getPanchangOrFallback())
-        PanchangRepository.fetchPanchang(context, apiUrl) { newData ->
+        PanchangRepository.fetchPanchang(context) { newData ->
             updateDisplay(newData)
         }
     }
