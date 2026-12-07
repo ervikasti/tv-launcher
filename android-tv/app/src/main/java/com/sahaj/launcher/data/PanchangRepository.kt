@@ -43,26 +43,27 @@ object PanchangRepository {
     ) {
         executor.execute {
             var data: PanchangData? = null
+            var lat: Double? = null
+            var lon: Double? = null
 
             val baseApiUrl: String = if (apiUrl != null && apiUrl.length > 0) apiUrl else LauncherConfig.PANCHANG_API_URL
 
-            if (baseApiUrl.length > 0 && NetworkUtil.isOnline(context)) {
-                val prefs = Prefs(context)
+            val prefs = Prefs(context)
+            lat = prefs.latitude
+            lon = prefs.longitude
 
+            if (baseApiUrl.length > 0 && NetworkUtil.isOnline(context)) {
                 // 1. Fetch TV's latitude and longitude via IP address geolocation
                 val location = IpLocationUtil.fetchLocationByIp()
-                val lat: Double?
-                val lon: Double?
 
                 if (location != null) {
                     prefs.latitude = location.latitude
                     prefs.longitude = location.longitude
                     lat = location.latitude
                     lon = location.longitude
-                } else {
-                    lat = prefs.latitude
-                    lon = prefs.longitude
                 }
+
+                Log.d(TAG, "Location coordinates: lat=$lat, lon=$lon (city=${location?.city}, country=${location?.country})")
 
                 // 2. Append latitude and longitude query parameters to API URL
                 val targetUrl = appendCoordinatesToUrl(baseApiUrl, lat, lon)
@@ -83,7 +84,7 @@ object PanchangRepository {
             // Fallback to local Panchang calculations if API call fails or is null
             if (data == null) {
                 Log.i(TAG, "API Panchang data is null. Using local PanchangUtil calculation.")
-                data = PanchangUtil.getTodayPanchang()
+                data = PanchangUtil.getTodayPanchang(lat, lon)
             } else {
                 Log.i(TAG, "Successfully fetched Panchang from API: $data")
             }
