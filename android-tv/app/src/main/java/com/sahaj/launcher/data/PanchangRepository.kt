@@ -4,8 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.sahaj.launcher.util.IpLocationUtil
-import com.sahaj.launcher.util.NetworkUtil
 import com.sahaj.launcher.util.PanchangData
 import com.sahaj.launcher.util.PanchangUtil
 import java.util.concurrent.Executors
@@ -33,24 +31,11 @@ object PanchangRepository {
     ) {
         executor.execute {
             val prefs = Prefs(context)
-            var lat: Double? = prefs.latitude
-            var lon: Double? = prefs.longitude
-
-            if (NetworkUtil.isOnline(context)) {
-                // Fetch TV's latitude and longitude via IP address geolocation
-                val location = IpLocationUtil.fetchLocationByIp()
-
-                if (location != null) {
-                    prefs.latitude = location.latitude
-                    prefs.longitude = location.longitude
-                    lat = location.latitude
-                    lon = location.longitude
-                }
-
-                Log.d(TAG, "Location coordinates: lat=$lat, lon=$lon (city=${location?.city}, country=${location?.country})")
-            } else {
-                Log.w(TAG, "Network offline. Using saved location or default fallback location.")
-            }
+            val selectedKey = prefs.selectedPlaceKey
+            val place = PlaceLocations.findById(selectedKey)
+            val lat = place.latitude
+            val lon = place.longitude
+            Log.d(TAG, "Using selected location place: ${place.nameEn} (lat=$lat, lon=$lon)")
 
             // Calculate Panchang details using local calculation engine
             val data = PanchangUtil.getTodayPanchang(lat, lon)
@@ -64,7 +49,13 @@ object PanchangRepository {
     }
 
     /** Returns currently cached data if available, or computes local Panchang. */
-    fun getPanchangOrFallback(): PanchangData {
-        return cachedData ?: PanchangUtil.getTodayPanchang()
+    fun getPanchangOrFallback(context: Context? = null): PanchangData {
+        if (cachedData != null) return cachedData!!
+        if (context != null) {
+            val prefs = Prefs(context)
+            val place = PlaceLocations.findById(prefs.selectedPlaceKey)
+            return PanchangUtil.getTodayPanchang(place.latitude, place.longitude)
+        }
+        return PanchangUtil.getTodayPanchang()
     }
 }

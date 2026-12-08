@@ -62,6 +62,11 @@ object Keys {
     const val TV_SETTINGS_OPEN_DISPLAY = "tv_settings_open_display"
     const val TV_SETTINGS_OPEN_APPS = "tv_settings_open_apps"
     const val TV_SETTINGS_OPEN_DEVICE = "tv_settings_open_device"
+    // ---- Settings: "Location" tab ----
+    const val TAB_LOCATION = "tab_location"
+    const val LOCATION_HINT = "location_hint"
+    const val LOCATION_LABEL = "location_label"
+    const val LOCATION_CURRENT = "location_current"
     const val LANGUAGE_LABEL = "language_label"
     const val LANG_HINDI = "lang_hindi"
     const val LANG_ENGLISH = "lang_english"

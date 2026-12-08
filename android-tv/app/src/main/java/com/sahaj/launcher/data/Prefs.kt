@@ -61,6 +61,11 @@ class Prefs(context: Context) {
             editor.apply()
         }
 
+    /** Selected place location ID (e.g. "delhi", "mumbai", etc.). Default is "delhi". */
+    var selectedPlaceKey: String
+        get() = store.getString(KEY_SELECTED_PLACE, "delhi") ?: "delhi"
+        set(value) = store.edit().putString(KEY_SELECTED_PLACE, value).apply()
+
     private companion object {
         const val KEY_APPS = "apps"
         const val KEY_LANGUAGE = "language"
@@ -68,5 +73,6 @@ class Prefs(context: Context) {
         const val KEY_LARGE = "large_text"
         const val KEY_LATITUDE = "latitude"
         const val KEY_LONGITUDE = "longitude"
+        const val KEY_SELECTED_PLACE = "selected_place"
     }
 }

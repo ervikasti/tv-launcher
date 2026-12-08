@@ -214,6 +214,24 @@ object TextMap {
             EN to "Device Preferences & Time",
         ),
 
+        // ---- "Location" tab ----
+        Keys.TAB_LOCATION to mapOf(
+            HI to "स्थान",
+            EN to "Location",
+        ),
+        Keys.LOCATION_HINT to mapOf(
+            HI to "सटीक पंचांग के लिए अपना स्थान या शहर चुनें।",
+            EN to "Select your location or city for accurate Panchang calculations.",
+        ),
+        Keys.LOCATION_LABEL to mapOf(
+            HI to "स्थान चुनें",
+            EN to "Select Location",
+        ),
+        Keys.LOCATION_CURRENT to mapOf(
+            HI to "चुना हुआ स्थान: %s",
+            EN to "Current location: %s",
+        ),
+
         Keys.LANGUAGE_LABEL to mapOf(
             HI to "भाषा / Language",
             EN to "Language / भाषा",

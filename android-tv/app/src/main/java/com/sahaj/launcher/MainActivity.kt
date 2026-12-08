@@ -118,6 +118,7 @@ class MainActivity : Activity() {
             override fun onLargeTextChanged() = home.applyLargeText(prefs.largeText)
             // Settings closed after the viewer picked other apps -> rebuild the home row.
             override fun onAppsChanged() = home.setApps(AppChoices.currentEntries(this@MainActivity, prefs))
+            override fun onLocationChanged() = home.onLocationChanged()
         })
         settingsDialog.dialog.setOnDismissListener {
             if (currentDialog == settingsDialog.dialog) {

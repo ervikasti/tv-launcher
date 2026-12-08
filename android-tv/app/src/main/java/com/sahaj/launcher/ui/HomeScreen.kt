@@ -138,6 +138,11 @@ class HomeScreen(
         panchangView.refresh()
     }
 
+    /** Call after the location changed to re-calculate Panchang. */
+    fun onLocationChanged() {
+        panchangView.refresh()
+    }
+
     /** Called every minute (and on resume): updates clock, date and internet status. */
     fun refreshClockAndNetwork() {
         header.setOnline(NetworkUtil.isOnline(context))

@@ -19,6 +19,8 @@ import com.sahaj.launcher.config.Themes
 import com.sahaj.launcher.config.displayName
 import com.sahaj.launcher.data.AppChoices
 import com.sahaj.launcher.data.Choice
+import com.sahaj.launcher.data.PlaceLocation
+import com.sahaj.launcher.data.PlaceLocations
 import com.sahaj.launcher.data.Prefs
 import com.sahaj.launcher.i18n.Keys
 import com.sahaj.launcher.i18n.Lang
@@ -27,11 +29,12 @@ import com.sahaj.launcher.i18n.Translator
 import com.sahaj.launcher.util.AppLauncher
 
 /**
- * The Settings pop-up with four tabs:
+ * The Settings pop-up with five tabs:
  *   1. "Look & feel"      - choose a colour theme
  *   2. "Language & text"  - choose Hindi / English and larger labels
  *   3. "Choose apps"      - choose which apps appear on the home row
- *   4. "TV Settings"      - open default TV system settings
+ *   4. "Location"         - select place for Panchang calculations
+ *   5. "TV Settings"      - open default TV system settings
  * Changes apply immediately and are saved through [Prefs].
  */
 class SettingsDialog(
@@ -46,6 +49,8 @@ class SettingsDialog(
         fun onLargeTextChanged()
         /** Called once, when the pop-up closes, if the chosen apps were changed. */
         fun onAppsChanged()
+        /** Called when location place selection is changed. */
+        fun onLocationChanged()
     }
 
     val dialog = Dialog(context, R.style.Theme_Sahaj_Dialog)
@@ -62,14 +67,25 @@ class SettingsDialog(
     private var appsDirty = false      // true once the viewer changed the apps
     private lateinit var countView: TextView
 
+    // "Location" tab state
+    private val locationRows = ArrayList<Pair<PlaceLocation, LinearLayout>>()
+    private val locationChecks = ArrayList<ImageView>()
+    private lateinit var dropdownButton: LinearLayout
+    private lateinit var dropdownText: TextView
+    private lateinit var dropdownArrow: TextView
+    private lateinit var dropdownListContainer: LinearLayout
+    private var isDropdownExpanded = false
+
     private lateinit var card: ScrollView
     private lateinit var tabTheme: TextView
     private lateinit var tabGeneral: TextView
     private lateinit var tabApps: TextView
+    private lateinit var tabLocation: TextView
     private lateinit var tabTvSettings: TextView
     private lateinit var themePanel: View
     private lateinit var generalPanel: View
     private lateinit var appsPanel: LinearLayout
+    private lateinit var locationPanel: View
     private lateinit var tvSettingsPanel: View
     private lateinit var toggleTrack: LinearLayout
     private lateinit var tabTrack: LinearLayout
@@ -117,10 +133,13 @@ class SettingsDialog(
         generalPanel = buildGeneralPanel()
         appsPanel = LinearLayout(context)          // filled later, when the tab is opened
         appsPanel.orientation = LinearLayout.VERTICAL
+        locationPanel = buildLocationPanel()
         tvSettingsPanel = buildTvSettingsPanel()
+
         column.addView(themePanel, marginTop(16))
         column.addView(generalPanel, marginTop(16))
         column.addView(appsPanel, marginTop(16))
+        column.addView(locationPanel, marginTop(16))
         column.addView(tvSettingsPanel, marginTop(16))
 
         val note = Ui.text(context, 12f, Palette.TEXT_MUTED)
@@ -160,29 +179,30 @@ class SettingsDialog(
         return row
     }
 
-    /** The four tab buttons. */
+    /** The five tab buttons. */
     private fun buildTabs(): View {
         tabTrack = LinearLayout(context)
         tabTrack.orientation = LinearLayout.HORIZONTAL
-        tabTrack.setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
+        tabTrack.setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
         tabTrack.background = Ui.shape(context, Palette.TAB_TRACK, 16)
 
         tabTheme = buildTab(Keys.TAB_THEME) { currentTab = TAB_THEME; updateTabs() }
         tabGeneral = buildTab(Keys.TAB_GENERAL) { currentTab = TAB_GENERAL; updateTabs() }
         tabApps = buildTab(Keys.TAB_APPS) { currentTab = TAB_APPS; updateTabs() }
+        tabLocation = buildTab(Keys.TAB_LOCATION) { currentTab = TAB_LOCATION; updateTabs() }
         tabTvSettings = buildTab(Keys.TAB_TV_SETTINGS) { currentTab = TAB_TV_SETTINGS; updateTabs() }
 
-        for (tab in listOf(tabTheme, tabGeneral, tabApps, tabTvSettings)) {
+        for (tab in listOf(tabTheme, tabGeneral, tabApps, tabLocation, tabTvSettings)) {
             val params = LinearLayout.LayoutParams(0, context.dp(44), 1f)
-            params.leftMargin = context.dp(3)
-            params.rightMargin = context.dp(3)
+            params.leftMargin = context.dp(2)
+            params.rightMargin = context.dp(2)
             tabTrack.addView(tab, params)
         }
         return tabTrack
     }
 
     private fun buildTab(key: String, onClick: () -> Unit): TextView {
-        val tab = Ui.text(context, 12f, Palette.TAB_TEXT, medium = true)
+        val tab = Ui.text(context, 11f, Palette.TAB_TEXT, medium = true)
         tab.gravity = Gravity.CENTER
         Ui.makeFocusable(tab)
         binder.bind(tab, key)
@@ -332,6 +352,7 @@ class SettingsDialog(
             Translator.language = code
             binder.refresh()              // texts in this pop-up (including the apps list)
             updateLanguageButtons()
+            updateLocationDisplay()
             listener.onLanguageChanged()  // texts on the home screen
         }
         languageButtons.add(code to button)
@@ -502,6 +523,131 @@ class SettingsDialog(
         countView.text = countText()
     }
 
+    // ------------------------------------------------------- location panel
+
+    private fun buildLocationPanel(): View {
+        val panel = LinearLayout(context)
+        panel.orientation = LinearLayout.VERTICAL
+
+        val hint = Ui.text(context, 13f, Palette.TEXT_MUTED)
+        binder.bind(hint, Keys.LOCATION_HINT)
+        panel.addView(hint, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val label = Ui.text(context, 15f, Palette.TEXT, medium = true)
+        binder.bind(label, Keys.LOCATION_LABEL)
+        panel.addView(label, marginTop(12))
+
+        // Dropdown Selector Button
+        dropdownButton = LinearLayout(context)
+        dropdownButton.orientation = LinearLayout.HORIZONTAL
+        dropdownButton.gravity = Gravity.CENTER_VERTICAL
+        dropdownButton.setPadding(context.dp(18), context.dp(12), context.dp(18), context.dp(12))
+        dropdownButton.minimumHeight = context.dp(50)
+        Ui.makeFocusable(dropdownButton)
+        dropdownButton.background = Ui.focusStates(
+            Ui.shape(context, Palette.TOGGLE_ROW, 16, Palette.CHOICE_BORDER, 1),
+            Ui.shape(context, Palette.TOGGLE_ROW, 16, Palette.FOCUS_RING, 3),
+        )
+
+        val locIcon = Ui.text(context, 16f, Palette.TEXT)
+        locIcon.text = "📍 "
+        dropdownButton.addView(locIcon, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        dropdownText = Ui.text(context, 15f, Palette.TEXT, medium = true)
+        val textParams = LinearLayout.LayoutParams(0, WRAP, 1f)
+        dropdownButton.addView(dropdownText, textParams)
+
+        dropdownArrow = Ui.text(context, 14f, Palette.TEXT_MUTED)
+        dropdownArrow.text = "▼"
+        dropdownButton.addView(dropdownArrow, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        dropdownButton.setOnClickListener {
+            toggleDropdown()
+        }
+        panel.addView(dropdownButton, marginTop(8))
+
+        // Dropdown List Container (initially collapsed)
+        dropdownListContainer = LinearLayout(context)
+        dropdownListContainer.orientation = LinearLayout.VERTICAL
+        dropdownListContainer.visibility = View.GONE
+        dropdownListContainer.background = Ui.shape(context, Palette.TOGGLE_ROW, 16, Palette.CHOICE_BORDER, 1)
+        dropdownListContainer.setPadding(context.dp(6), context.dp(6), context.dp(6), context.dp(6))
+
+        for (place in PlaceLocations.all) {
+            val row = buildLocationRow(place)
+            locationRows.add(Pair(place, row.first))
+            locationChecks.add(row.second)
+            dropdownListContainer.addView(row.first, marginTop(4))
+        }
+        panel.addView(dropdownListContainer, marginTop(6))
+
+        updateLocationDisplay()
+        return panel
+    }
+
+    private fun buildLocationRow(place: PlaceLocation): Pair<LinearLayout, ImageView> {
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
+        row.minimumHeight = context.dp(44)
+        Ui.makeFocusable(row)
+
+        val infoCol = LinearLayout(context)
+        infoCol.orientation = LinearLayout.VERTICAL
+
+        val name = Ui.text(context, 14f, Palette.TEXT)
+        binder.bind(name) { place.displayName() }
+        infoCol.addView(name, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        val coords = Ui.text(context, 11f, Palette.TEXT_MUTED)
+        coords.text = "Lat: ${place.latitude}, Lon: ${place.longitude}"
+        infoCol.addView(coords, LinearLayout.LayoutParams(WRAP, WRAP))
+
+        row.addView(infoCol, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val check = Ui.icon(context, R.drawable.ic_check, Palette.TEXT)
+        row.addView(check, LinearLayout.LayoutParams(context.dp(20), context.dp(20)))
+
+        row.setOnClickListener {
+            prefs.selectedPlaceKey = place.id
+            prefs.latitude = place.latitude
+            prefs.longitude = place.longitude
+            updateLocationDisplay()
+            toggleDropdown(collapseOnly = true)
+            dropdownButton.requestFocus()
+            listener.onLocationChanged()
+        }
+        return Pair(row, check)
+    }
+
+    private fun toggleDropdown(collapseOnly: Boolean = false) {
+        if (collapseOnly) {
+            isDropdownExpanded = false
+        } else {
+            isDropdownExpanded = !isDropdownExpanded
+        }
+        dropdownListContainer.visibility = if (isDropdownExpanded) View.VISIBLE else View.GONE
+        dropdownArrow.text = if (isDropdownExpanded) "▲" else "▼"
+    }
+
+    private fun updateLocationDisplay() {
+        val currentPlace = PlaceLocations.findById(prefs.selectedPlaceKey)
+        dropdownText.text = currentPlace.displayName()
+
+        var index = 0
+        while (index < locationRows.size) {
+            val item = locationRows[index]
+            val place = item.first
+            val row = item.second
+            val check = locationChecks[index]
+            val chosen = place.id == prefs.selectedPlaceKey
+            row.background = choiceBackground(chosen)
+            check.visibility = if (chosen) View.VISIBLE else View.INVISIBLE
+            index++
+        }
+    }
+
     // ------------------------------------------------------ tv settings panel
 
     private fun buildTvSettingsPanel(): View {
@@ -622,7 +768,9 @@ class SettingsDialog(
         themePanel.visibility = if (currentTab == TAB_THEME) View.VISIBLE else View.GONE
         generalPanel.visibility = if (currentTab == TAB_GENERAL) View.VISIBLE else View.GONE
         appsPanel.visibility = if (currentTab == TAB_APPS) View.VISIBLE else View.GONE
+        locationPanel.visibility = if (currentTab == TAB_LOCATION) View.VISIBLE else View.GONE
         tvSettingsPanel.visibility = if (currentTab == TAB_TV_SETTINGS) View.VISIBLE else View.GONE
+
         if (currentTab == TAB_APPS && !appsBuilt) {
             appsBuilt = true
             fillAppsPanel()
@@ -630,6 +778,7 @@ class SettingsDialog(
         styleTab(tabTheme, currentTab == TAB_THEME)
         styleTab(tabGeneral, currentTab == TAB_GENERAL)
         styleTab(tabApps, currentTab == TAB_APPS)
+        styleTab(tabLocation, currentTab == TAB_LOCATION)
         styleTab(tabTvSettings, currentTab == TAB_TV_SETTINGS)
     }
 
@@ -652,6 +801,7 @@ class SettingsDialog(
         const val TAB_THEME = 0
         const val TAB_GENERAL = 1
         const val TAB_APPS = 2
-        const val TAB_TV_SETTINGS = 3
+        const val TAB_LOCATION = 3
+        const val TAB_TV_SETTINGS = 4
     }
 }

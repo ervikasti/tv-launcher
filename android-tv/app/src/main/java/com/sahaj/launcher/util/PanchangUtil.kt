@@ -1,5 +1,7 @@
 package com.sahaj.launcher.util
 
+import com.sahaj.launcher.data.PlaceLocation
+import com.sahaj.launcher.data.PlaceLocations
 import com.sahaj.launcher.i18n.Lang
 import com.sahaj.launcher.i18n.Translator
 import java.util.Calendar
@@ -37,9 +39,6 @@ internal data class SunTimes(
  */
 object PanchangUtil {
 
-    // Default Location: Mumbai, Maharashtra, India
-    private const val DEFAULT_LAT = 19.17379
-    private const val DEFAULT_LON = 72.86060
     private const val JD_UNIX_EPOCH = 2440587.5
     private const val DAY_MS = 86400000.0
 
@@ -241,9 +240,13 @@ object PanchangUtil {
         }
     }
 
+    fun getTodayPanchang(location: PlaceLocation): PanchangData {
+        return getTodayPanchang(location.latitude, location.longitude)
+    }
+
     fun getTodayPanchang(lat: Double? = null, lon: Double? = null): PanchangData {
-        val targetLat = lat ?: DEFAULT_LAT
-        val targetLon = lon ?: DEFAULT_LON
+        val targetLat = lat ?: PlaceLocations.DEFAULT.latitude
+        val targetLon = lon ?: PlaceLocations.DEFAULT.longitude
 
         val localCal = Calendar.getInstance()
         val isHindi = Translator.language == Lang.HI
