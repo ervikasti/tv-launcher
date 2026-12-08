@@ -9,6 +9,7 @@ import java.util.Calendar
 data class PanchangData(
     val tithiName: String,
     val tithiSub: String,
+    val tithiEndsAt: String,
     val sunrise: String,
     val sunset: String,
     val vara: String,
@@ -52,6 +53,16 @@ object PanchangUtil {
         "प्रतिपदा", "द्वितीया", "तृतीया", "चतुर्थी", "पंचमी",
         "षष्ठी", "सप्तमी", "अष्टमी", "नवमी", "दशमी",
         "एकादशी", "द्वादशी", "त्रयोदशी", "चतुर्दशी"
+    )
+
+    private val MONTHS_HI = arrayOf(
+        "जन०", "फर०", "मार्च", "अप्", "मई", "जून",
+        "जुला०", "अग०", "सित०", "अक्टू०", "नव०", "दिस०"
+    )
+
+    private val MONTHS_EN = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
     )
 
     private val NAKSHATRAS_EN = arrayOf(
@@ -240,6 +251,36 @@ object PanchangUtil {
         }
     }
 
+    private fun calculateTithiEndJD(
+        jdSunrise: Double,
+        tithiIdx: Int,
+    ): Double {
+        val targetElongation = (tithiIdx + 1) * 12.0
+        var tMin = jdSunrise
+        var tMax = jdSunrise + 1.6
+
+        for (i in 0..16) {
+            val mid = (tMin + tMax) / 2.0
+            val ayanamsha = getLahiriAyanamsha(mid)
+            val sunSid = normalizeDegrees(getApparentSunLongitude(mid) - ayanamsha)
+            val moonSid = normalizeDegrees(getApparentMoonLongitude(mid) - ayanamsha)
+            val elong = normalizeDegrees(moonSid - sunSid)
+
+            val currentElong = if (targetElongation == 360.0 && elong < 180.0) {
+                elong + 360.0
+            } else {
+                elong
+            }
+
+            if (currentElong < targetElongation) {
+                tMin = mid
+            } else {
+                tMax = mid
+            }
+        }
+        return (tMin + tMax) / 2.0
+    }
+
     fun getTodayPanchang(location: PlaceLocation): PanchangData {
         return getTodayPanchang(location.latitude, location.longitude)
     }
@@ -282,10 +323,32 @@ object PanchangUtil {
         val pakshaIsShukla = tithiIdx < 15
         val localTithiIdx = tithiIdx % 15
 
-        val pakshaLabel = if (pakshaIsShukla) {
-            if (isHindi) "शुक्ल पक्ष" else "Shukla Paksha"
+        val endJD = calculateTithiEndJD(jdSunrise, tithiIdx)
+        val endTimestampMs = Math.round((endJD - JD_UNIX_EPOCH) * DAY_MS)
+        val endCal = Calendar.getInstance()
+        endCal.timeInMillis = endTimestampMs
+
+        val endDay = endCal.get(Calendar.DAY_OF_MONTH)
+        val endMonth = endCal.get(Calendar.MONTH)
+        val endHour = endCal.get(Calendar.HOUR_OF_DAY)
+        val endMin = endCal.get(Calendar.MINUTE)
+
+        val displayH = if (endHour % 12 == 0) 12 else endHour % 12
+        val mm = if (endMin < 10) "0$endMin" else "$endMin"
+
+        val tithiEndsAt = if (isHindi) {
+            val monthStr = MONTHS_HI[endMonth]
+            val periodStr = when {
+                endHour in 4..11 -> "प्रातः"
+                endHour in 12..15 -> "दोपहर"
+                endHour in 16..19 -> "सायं"
+                else -> "रात्रि"
+            }
+            "$endDay $monthStr, $periodStr $displayH:$mm तक"
         } else {
-            if (isHindi) "कृष्ण पक्ष" else "Krishna Paksha"
+            val monthStr = MONTHS_EN[endMonth]
+            val periodStr = if (endHour >= 12) "PM" else "AM"
+            "$endDay $monthStr, $displayH:$mm $periodStr till"
         }
 
         val tithiName = when {
@@ -329,7 +392,8 @@ object PanchangUtil {
 
         return PanchangData(
             tithiName = tithiName,
-            tithiSub = pakshaLabel,
+            tithiSub = tithiEndsAt,
+            tithiEndsAt = tithiEndsAt,
             sunrise = formatClockTime(sunTimes.sunriseMins, isHindi),
             sunset = formatClockTime(sunTimes.sunsetMins, isHindi),
             vara = varaText,
