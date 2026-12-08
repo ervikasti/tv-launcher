@@ -3,7 +3,6 @@ package com.sahaj.launcher.util
 import com.sahaj.launcher.i18n.Lang
 import com.sahaj.launcher.i18n.Translator
 import java.util.Calendar
-import java.util.TimeZone
 
 data class PanchangData(
     val tithiName: String,
@@ -19,33 +18,41 @@ data class PanchangData(
     val rahuKaalTime: String,
 )
 
-internal data class SunTimes(val sunriseMins: Int, val sunsetMins: Int)
+internal data class SunTimes(
+    val sunriseMins: Double,
+    val sunsetMins: Double,
+    val sunriseJD: Double,
+    val sunsetJD: Double,
+)
 
 /**
- * Kashi-oriented Drik-Ganita astronomical Panchang engine implemented in Kotlin.
+ * Kashi-oriented Drik-Ganita astronomical Panchang engine in pure Kotlin.
  *
  * Conventions:
- * - Geocentric apparent ecliptic positions with Lahiri (Chitrapaksha) Ayanamsha.
- * - Daily Panchang limbs (Tithi, Nakshatra, Yoga, Karana) sampled at local sunrise.
- * - Exact NOAA solar calculations for Sunrise and Sunset based on site latitude/longitude.
- * - Rahu Kaal and Abhijit Muhurta derived directly from actual local daylight window.
+ * - Apparent geocentric ecliptic positions with Lahiri (Chitrapaksha) Ayanamsha.
+ * - Daily Panchang limbs sampled at exact local sunrise (NOAA solar algorithm).
+ * - Tithi = elongation (Moon - Sun) in 12-degree sectors (1..30).
+ * - Nakshatra = sidereal Moon longitude in 27 equal sectors + Pada (1..4).
+ * - Rahu Kaal and Abhijit Muhurta derived from exact local daylight duration.
  */
 object PanchangUtil {
 
-    // Default Location: Oberoi Mall, Goregaon East, Mumbai, Maharashtra, India
+    // Default Location: Mumbai, Maharashtra, India
     private const val DEFAULT_LAT = 19.17379
     private const val DEFAULT_LON = 72.86060
+    private const val JD_UNIX_EPOCH = 2440587.5
+    private const val DAY_MS = 86400000.0
 
     private val TITHI_BASE_EN = arrayOf(
         "Pratipada", "Dwitiya", "Tritiya", "Chaturthi", "Panchami",
         "Shashthi", "Saptami", "Ashtami", "Navami", "Dashami",
-        "Ekadashi", "Dwadashi", "Trayodashi", "Chaturdashi", "Purnima"
+        "Ekadashi", "Dwadashi", "Trayodashi", "Chaturdashi"
     )
 
     private val TITHI_BASE_HI = arrayOf(
         "प्रतिपदा", "द्वितीया", "तृतीया", "चतुर्थी", "पंचमी",
-        "षष्ठी", "सप्तमी", "अष्टमी", "नवमी", "दशमी", "एकादशी",
-        "द्वादशी", "त्रयोदशी", "चतुर्दशी", "पूर्णिमा"
+        "षष्ठी", "सप्तमी", "अष्टमी", "नवमी", "दशमी",
+        "एकादशी", "द्वादशी", "त्रयोदशी", "चतुर्दशी"
     )
 
     private val NAKSHATRAS_EN = arrayOf(
@@ -80,122 +87,153 @@ object PanchangUtil {
     private val RAHU_SEGMENT = intArrayOf(8, 2, 7, 5, 6, 4, 3)
 
     private fun normalizeDegrees(deg: Double): Double {
-        var result = deg % 360.0
-        if (result < 0) result += 360.0
-        return result
+        val result = deg % 360.0
+        return if (result < 0.0) result + 360.0 else result
     }
 
-    private fun getJulianDate(cal: Calendar): Double {
-        val timeMillis = cal.timeInMillis
-        return 2440587.5 + (timeMillis.toDouble() / 86400000.0)
-    }
+    private fun toRad(deg: Double): Double = Math.toRadians(deg)
+    private fun toDeg(rad: Double): Double = Math.toDegrees(rad)
 
+    /** Standard Lahiri (Chitrapaksha) Ayanamsha in degrees. */
     private fun getLahiriAyanamsha(jd: Double): Double {
         val t = (jd - 2451545.0) / 36525.0
-        return 23.85 + 1.396042 * t + 0.000308 * t * t
+        return 23.85305556 + 1.396971278 * t + 0.0003086 * t * t
     }
 
-    private fun getSunLongitude(jd: Double): Double {
+    /** Apparent geocentric tropical Sun longitude (Jean Meeus, Ch. 25). */
+    private fun getApparentSunLongitude(jd: Double): Double {
         val t = (jd - 2451545.0) / 36525.0
-        val m = Math.toRadians(357.5291 + 35999.0503 * t)
-        val l0 = 280.46646 + 36000.76983 * t
-        val c = (1.914602 - 0.004817 * t) * Math.sin(m) +
+        val l0 = normalizeDegrees(280.46646 + 36000.76983 * t + 0.0003032 * t * t)
+        val m = toRad(normalizeDegrees(357.52911 + 35999.05029 * t - 0.0001537 * t * t))
+
+        val c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * Math.sin(m) +
                 (0.019993 - 0.000101 * t) * Math.sin(2.0 * m) +
                 0.000289 * Math.sin(3.0 * m)
-        return normalizeDegrees(l0 + c)
+
+        val trueLong = l0 + c
+        val omega = toRad(125.04 - 1934.136 * t)
+        // Apparent longitude corrected for nutation and aberration
+        val apparentLong = trueLong - 0.00569 - 0.00478 * Math.sin(omega)
+        return normalizeDegrees(apparentLong)
     }
 
-    private fun getMoonLongitude(jd: Double): Double {
+    /** Apparent geocentric tropical Moon longitude (Jean Meeus, Ch. 47). */
+    private fun getApparentMoonLongitude(jd: Double): Double {
         val t = (jd - 2451545.0) / 36525.0
-        val l = Math.toRadians(218.3165 + 481267.8813 * t)
-        val mPrime = Math.toRadians(134.9634 + 477198.8675 * t)
-        val m = Math.toRadians(357.5291 + 35999.0503 * t)
-        val f = Math.toRadians(93.2721 + 483202.0175 * t)
-        val d = Math.toRadians(297.8502 + 445267.1114 * t)
+        val t2 = t * t
+        val t3 = t2 * t
+        val t4 = t3 * t
 
-        val deltaL = 6.2886 * Math.sin(mPrime) +
-                1.2740 * Math.sin(2.0 * d - mPrime) +
-                0.6583 * Math.sin(2.0 * d) -
-                0.1856 * Math.sin(m) -
-                0.1143 * Math.sin(2.0 * f) +
-                0.0588 * Math.sin(2.0 * d - 2.0 * mPrime) +
-                0.0572 * Math.sin(2.0 * d - m - mPrime) +
-                0.0533 * Math.sin(2.0 * d + mPrime) +
-                0.0458 * Math.sin(2.0 * d - m) +
-                0.0410 * Math.sin(mPrime - m) -
-                0.0347 * Math.sin(d) -
-                0.0305 * Math.sin(mPrime + m)
+        val lPrime = normalizeDegrees(218.3164477 + 481267.88123421 * t - 0.0015786 * t2 + t3 / 538841.0 - t4 / 65194000.0)
+        val d = toRad(normalizeDegrees(297.8501921 + 445267.1114034 * t - 0.0018819 * t2 + t3 / 545868.0 - t4 / 113065000.0))
+        val m = toRad(normalizeDegrees(357.5291092 + 35999.0502909 * t - 0.0001536 * t2 + t3 / 24490000.0))
+        val mPrime = toRad(normalizeDegrees(134.9633964 + 477198.8675055 * t + 0.0087414 * t2 + t3 / 69699.0 - t4 / 14712000.0))
+        val f = toRad(normalizeDegrees(93.2720950 + 483202.0175233 * t - 0.0036539 * t2 - t3 / 3526000.0 + t4 / 863310000.0))
+        val e = 1.0 - 0.002516 * t - 0.0000074 * t2
 
-        return normalizeDegrees(Math.toDegrees(l) + deltaL)
+        val deltaL =
+            6.288774 * Math.sin(mPrime) +
+                    1.274027 * Math.sin(2.0 * d - mPrime) +
+                    0.658314 * Math.sin(2.0 * d) +
+                    0.213618 * Math.sin(2.0 * mPrime) -
+                    0.185116 * e * Math.sin(m) -
+                    0.114332 * Math.sin(2.0 * f) +
+                    0.058793 * Math.sin(2.0 * d - 2.0 * mPrime) +
+                    0.057066 * e * Math.sin(2.0 * d - m - mPrime) +
+                    0.053322 * Math.sin(2.0 * d + mPrime) +
+                    0.045758 * e * Math.sin(2.0 * d - m) -
+                    0.040923 * e * Math.sin(m - mPrime) -
+                    0.034720 * Math.sin(d) -
+                    0.030383 * e * Math.sin(m + mPrime) +
+                    0.015327 * Math.sin(2.0 * d - 2.0 * f) -
+                    0.012528 * Math.sin(mPrime + 2.0 * f) +
+                    0.010980 * Math.sin(mPrime - 2.0 * f) +
+                    0.010675 * Math.sin(4.0 * d - mPrime) +
+                    0.010034 * Math.sin(3.0 * mPrime) +
+                    0.008548 * Math.sin(4.0 * d - 2.0 * mPrime) -
+                    0.007888 * e * Math.sin(2.0 * d + m - mPrime)
+
+        // Nutation in longitude (principal term)
+        val omega = toRad(125.04 - 1934.136 * t)
+        val nutation = -0.00478 * Math.sin(omega)
+
+        return normalizeDegrees(lPrime + deltaL + nutation)
     }
 
-    private fun calculateSunriseSunsetMinutes(
-        year: Int, month: Int, day: Int,
-        lat: Double, lon: Double, tzOffsetHours: Double,
+    /**
+     * Exact NOAA solar calculation for local sunrise and sunset.
+     * Uses standard atmospheric refraction (90.833 deg zenith).
+     */
+    private fun calculateNoaaSunTimes(
+        localMidnightMillis: Long,
+        lat: Double,
+        lon: Double,
+        tzOffsetHours: Double,
     ): SunTimes {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-        cal.set(year, month - 1, day, 0, 0, 0)
-        val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+        val localMidnightJD = JD_UNIX_EPOCH + (localMidnightMillis.toDouble() / DAY_MS)
+        // Evaluate solar parameters at local noon (midnight + 0.5 day)
+        val jdNoon = localMidnightJD + 0.5
+        val t = (jdNoon - 2451545.0) / 36525.0
 
-        val lngHour = lon / 15.0
+        val geomMeanLongSun = normalizeDegrees(280.46646 + t * (36000.76983 + t * 0.0003032))
+        val geomMeanAnomSun = 357.52911 + t * (35999.05029 - 0.0001537 * t)
+        val eccentEarthOrbit = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
 
-        // Sunrise
-        val tRise = dayOfYear + ((6.0 - lngHour) / 24.0)
-        val mRise = (0.9856 * tRise) - 3.289
-        val lRise = normalizeDegrees(mRise + (1.916 * Math.sin(Math.toRadians(mRise))) + (0.020 * Math.sin(Math.toRadians(2.0 * mRise))) + 282.634)
+        val anomRad = toRad(geomMeanAnomSun)
+        val sunEqOfCtr = Math.sin(anomRad) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+                Math.sin(2.0 * anomRad) * (0.019993 - 0.000101 * t) +
+                Math.sin(3.0 * anomRad) * 0.000289
 
-        var raRise = Math.toDegrees(Math.atan(0.91764 * Math.tan(Math.toRadians(lRise))))
-        raRise = normalizeDegrees(raRise)
-        val lQuadrant = Math.floor(lRise / 90.0) * 90.0
-        val raQuadrant = Math.floor(raRise / 90.0) * 90.0
-        raRise += (lQuadrant - raQuadrant)
-        raRise /= 15.0
+        val sunTrueLong = geomMeanLongSun + sunEqOfCtr
+        val sunAppLong = sunTrueLong - 0.00569 - 0.00478 * Math.sin(toRad(125.04 - 1934.136 * t))
 
-        val sinDecRise = 0.39782 * Math.sin(Math.toRadians(lRise))
-        val cosDecRise = Math.cos(Math.asin(sinDecRise))
-        val cosHRise = (Math.cos(Math.toRadians(90.833)) - (sinDecRise * Math.sin(Math.toRadians(lat)))) / (cosDecRise * Math.cos(Math.toRadians(lat)))
+        val meanObliqEcliptic = 23.0 + (26.0 + ((21.448 - t * (46.815 + t * (0.00059 - t * 0.001813)))) / 60.0) / 60.0
+        val obliqCorr = meanObliqEcliptic + 0.00256 * Math.cos(toRad(125.04 - 1934.136 * t))
 
-        val hRise = 360.0 - Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, cosHRise))))
-        val tRiseLocal = (hRise / 15.0) + raRise - (0.06571 * tRise) - 6.622 - lngHour + tzOffsetHours
-        var sunriseMinutes = (normalizeDegrees(tRiseLocal * 15.0) / 15.0 * 60.0).toInt()
+        val sunDeclin = toDeg(Math.asin(Math.sin(toRad(obliqCorr)) * Math.sin(toRad(sunAppLong))))
+        val halfTan = Math.tan(toRad(obliqCorr / 2.0))
+        val varY = halfTan * halfTan
 
-        // Sunset
-        val tSet = dayOfYear + ((18.0 - lngHour) / 24.0)
-        val mSet = (0.9856 * tSet) - 3.289
-        val lSet = normalizeDegrees(mSet + (1.916 * Math.sin(Math.toRadians(mSet))) + (0.020 * Math.sin(Math.toRadians(2.0 * mSet))) + 282.634)
+        val lRad = toRad(geomMeanLongSun)
+        val eqOfTime = 4.0 * toDeg(
+            varY * Math.sin(2.0 * lRad) -
+                    2.0 * eccentEarthOrbit * Math.sin(anomRad) +
+                    4.0 * eccentEarthOrbit * varY * Math.sin(anomRad) * Math.cos(2.0 * lRad) -
+                    0.5 * varY * varY * Math.sin(4.0 * lRad) -
+                    1.25 * eccentEarthOrbit * eccentEarthOrbit * Math.sin(2.0 * anomRad)
+        )
 
-        var raSet = Math.toDegrees(Math.atan(0.91764 * Math.tan(Math.toRadians(lSet))))
-        raSet = normalizeDegrees(raSet)
-        val lSetQuadrant = Math.floor(lSet / 90.0) * 90.0
-        val raSetQuadrant = Math.floor(raSet / 90.0) * 90.0
-        raSet += (lSetQuadrant - raSetQuadrant)
-        raSet /= 15.0
+        val latRad = toRad(lat)
+        val decRad = toRad(sunDeclin)
+        val cosHa = (Math.cos(toRad(90.833)) / (Math.cos(latRad) * Math.cos(decRad))) - (Math.tan(latRad) * Math.tan(decRad))
+        val clampedCosHa = Math.max(-1.0, Math.min(1.0, cosHa))
+        val haSunriseDeg = toDeg(Math.acos(clampedCosHa))
 
-        val sinDecSet = 0.39782 * Math.sin(Math.toRadians(lSet))
-        val cosDecSet = Math.cos(Math.asin(sinDecSet))
-        val cosHSet = (Math.cos(Math.toRadians(90.833)) - (sinDecSet * Math.sin(Math.toRadians(lat)))) / (cosDecSet * Math.cos(Math.toRadians(lat)))
+        val solarNoonMins = 720.0 - 4.0 * lon - eqOfTime + tzOffsetHours * 60.0
+        val sunriseMins = Math.max(0.0, Math.min(1440.0, solarNoonMins - haSunriseDeg * 4.0))
+        val sunsetMins = Math.max(0.0, Math.min(1440.0, solarNoonMins + haSunriseDeg * 4.0))
 
-        val hSet = Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, cosHSet))))
-        val tSetLocal = (hSet / 15.0) + raSet - (0.06571 * tSet) - 6.622 - lngHour + tzOffsetHours
-        var sunsetMinutes = (normalizeDegrees(tSetLocal * 15.0) / 15.0 * 60.0).toInt()
+        val sunriseJD = localMidnightJD + (sunriseMins / 1440.0)
+        val sunsetJD = localMidnightJD + (sunsetMins / 1440.0)
 
-        if (sunriseMinutes <= 0 || sunriseMinutes >= 1440) sunriseMinutes = 360
-        if (sunsetMinutes <= 0 || sunsetMinutes >= 1440) sunsetMinutes = 1080
-
-        return SunTimes(sunriseMinutes, sunsetMinutes)
+        return SunTimes(sunriseMins, sunsetMins, sunriseJD, sunsetJD)
     }
 
-    private fun formatClockTime(minutes: Int, isHindi: Boolean): String {
-        val h = (minutes / 60) % 24
-        val m = minutes % 60
+    private fun formatClockTime(minutesFloat: Double, isHindi: Boolean): String {
+        val roundedMins = Math.round(minutesFloat).toInt()
+        val totalMinutes = Math.max(0, Math.min(1439, roundedMins))
+        val h = (totalMinutes / 60) % 24
+        val m = totalMinutes % 60
         val isPm = h >= 12
-        var displayH = h % 12
-        if (displayH == 0) displayH = 12
-
+        val displayH = if (h % 12 == 0) 12 else h % 12
         val mm = if (m < 10) "0$m" else "$m"
 
         return if (isHindi) {
-            val periodStr = if (h < 12) "प्रातः" else if (h < 16) "दोपहर" else "सायं"
+            val periodStr = when {
+                h < 12 -> "प्रातः"
+                h < 16 -> "दोपहर"
+                else -> "सायं"
+            }
             "$periodStr $displayH:$mm"
         } else {
             val periodStr = if (isPm) "PM" else "AM"
@@ -210,37 +248,34 @@ object PanchangUtil {
         val localCal = Calendar.getInstance()
         val isHindi = Translator.language == Lang.HI
 
-        val year = localCal.get(Calendar.YEAR)
-        val month = localCal.get(Calendar.MONTH) + 1
-        val day = localCal.get(Calendar.DAY_OF_MONTH)
-        val dayOfWeekIndex = localCal.get(Calendar.DAY_OF_WEEK) - 1 // 0 = Sunday, ..., 6 = Saturday
+        val dayOfWeekIndex = localCal.get(Calendar.DAY_OF_WEEK) - 1 // 0 = Sunday ... 6 = Saturday
 
-        val tzOffsetMs = localCal.timeZone.getOffset(localCal.timeInMillis)
-        val tzOffsetHours = tzOffsetMs.toDouble() / 3600000.0
+        // Local midnight timestamp for today
+        val midnightCal = localCal.clone() as Calendar
+        midnightCal.set(Calendar.HOUR_OF_DAY, 0)
+        midnightCal.set(Calendar.MINUTE, 0)
+        midnightCal.set(Calendar.SECOND, 0)
+        midnightCal.set(Calendar.MILLISECOND, 0)
 
-        // 1. Calculate Local Sunrise & Sunset
-        val sunTimes = calculateSunriseSunsetMinutes(
-            year, month, day, targetLat, targetLon, tzOffsetHours
+        val tzOffsetHours = localCal.timeZone.getOffset(midnightCal.timeInMillis).toDouble() / 3600000.0
+
+        // 1. Exact Local Sunrise & Sunset
+        val sunTimes = calculateNoaaSunTimes(
+            localMidnightMillis = midnightCal.timeInMillis,
+            lat = targetLat,
+            lon = targetLon,
+            tzOffsetHours = tzOffsetHours
         )
-        val sunriseMins = sunTimes.sunriseMins
-        val sunsetMins = sunTimes.sunsetMins
 
-        // 2. Sample astronomical positions at local sunrise
-        val sunriseCal = Calendar.getInstance(localCal.timeZone)
-        sunriseCal.set(year, month - 1, day, sunriseMins / 60, sunriseMins % 60, 0)
-
-        val jdSunrise = getJulianDate(sunriseCal)
+        // 2. Sample sidereal positions at exact sunrise JD
+        val jdSunrise = sunTimes.sunriseJD
         val ayanamsha = getLahiriAyanamsha(jdSunrise)
+        val sunSidereal = normalizeDegrees(getApparentSunLongitude(jdSunrise) - ayanamsha)
+        val moonSidereal = normalizeDegrees(getApparentMoonLongitude(jdSunrise) - ayanamsha)
 
-        val sunTrop = getSunLongitude(jdSunrise)
-        val moonTrop = getMoonLongitude(jdSunrise)
-
-        val sunSidereal = normalizeDegrees(sunTrop - ayanamsha)
-        val moonSidereal = normalizeDegrees(moonTrop - ayanamsha)
-
-        // 3. Tithi = (Moon - Sun) in 12-degree sectors (30 Tithis)
+        // 3. Tithi = elongation (Moon - Sun) in 12-degree sectors (0..29)
         val elongation = normalizeDegrees(moonSidereal - sunSidereal)
-        val tithiIdx = Math.min(29, Math.floor(elongation / 12.0).toInt())
+        val tithiIdx = Math.min(29, Math.floor((elongation + 1e-10) / 12.0).toInt())
         val pakshaIsShukla = tithiIdx < 15
         val localTithiIdx = tithiIdx % 15
 
@@ -250,63 +285,57 @@ object PanchangUtil {
             if (isHindi) "कृष्ण पक्ष" else "Krishna Paksha"
         }
 
-        val tithiBaseName = if (isHindi) TITHI_BASE_HI[localTithiIdx] else TITHI_BASE_EN[localTithiIdx]
-        val tithiName = if (localTithiIdx == 14) {
-            tithiBaseName
-        } else {
-            if (isHindi) {
-                "${if (pakshaIsShukla) "शुक्ल" else "कृष्ण"} $tithiBaseName"
-            } else {
-                "${if (pakshaIsShukla) "Shukla" else "Krishna"} $tithiBaseName"
+        val tithiName = when {
+            tithiIdx == 14 -> if (isHindi) "पूर्णिमा" else "Purnima"
+            tithiIdx == 29 -> if (isHindi) "अमावस्या" else "Amavasya"
+            else -> {
+                val base = if (isHindi) TITHI_BASE_HI[localTithiIdx] else TITHI_BASE_EN[localTithiIdx]
+                val prefix = if (pakshaIsShukla) {
+                    if (isHindi) "शुक्ल" else "Shukla"
+                } else {
+                    if (isHindi) "कृष्ण" else "Krishna"
+                }
+                "$prefix $base"
             }
         }
 
-        // 4. Nakshatra = Sidereal Moon longitude in 27 sectors + Pada
+        // 4. Nakshatra = Sidereal Moon longitude in 27 sectors + Pada (1..4)
         val nakshatraWidth = 360.0 / 27.0
-        val nakshatraIdx = Math.min(26, Math.floor(moonSidereal / nakshatraWidth).toInt())
+        val nakshatraIdx = Math.min(26, Math.floor((moonSidereal + 1e-10) / nakshatraWidth).toInt())
         val nakshatraBaseName = if (isHindi) NAKSHATRAS_HI[nakshatraIdx] else NAKSHATRAS_EN[nakshatraIdx]
 
-        val degInNakshatra = moonSidereal % nakshatraWidth
+        val degInNakshatra = (moonSidereal + 1e-10) % nakshatraWidth
         val pada = Math.min(4, Math.floor(degInNakshatra / (nakshatraWidth / 4.0)).toInt() + 1)
         val nakshatraSub = if (isHindi) "चरण $pada" else "Pada $pada"
 
         // 5. Vara
         val varaText = if (isHindi) VARAS_HI[dayOfWeekIndex] else VARAS_EN[dayOfWeekIndex]
 
-        // 6. Day Periods: Rahu Kaal & Abhijit Muhurta
-        val daylightDuration = (sunsetMins - sunriseMins).toDouble()
+        // 6. Day Periods: Rahu Kaal & Abhijit Muhurta (exact Double math)
+        val daylightDuration = sunTimes.sunsetMins - sunTimes.sunriseMins
         val eighth = daylightDuration / 8.0
 
         val rahuSeg = RAHU_SEGMENT[dayOfWeekIndex]
-        val rahuStartMins = (sunriseMins.toDouble() + (rahuSeg - 1) * eighth).toInt()
-        val rahuEndMins = (rahuStartMins.toDouble() + eighth).toInt()
+        val rahuStartMins = sunTimes.sunriseMins + (rahuSeg - 1) * eighth
+        val rahuEndMins = rahuStartMins + eighth
 
-        val middayMins = (sunriseMins + sunsetMins) / 2
+        val middayMins = (sunTimes.sunriseMins + sunTimes.sunsetMins) / 2.0
         val abhijitHalfWidth = daylightDuration / 30.0
-        val abhijitStartMins = (middayMins.toDouble() - abhijitHalfWidth).toInt()
-        val abhijitEndMins = (middayMins.toDouble() + abhijitHalfWidth).toInt()
-
-        val sunriseStr = formatClockTime(sunriseMins, isHindi)
-        val sunsetStr = formatClockTime(sunsetMins, isHindi)
-
-        val abhijitTitle = if (isHindi) "अभिजीत मुहूर्त • शुभ" else "Abhijit Muhurat • Auspicious"
-        val abhijitTimeStr = "${formatClockTime(abhijitStartMins, isHindi)} - ${formatClockTime(abhijitEndMins, isHindi)}"
-
-        val rahuTitle = if (isHindi) "राहु काल • अशुभ" else "Rahu Kaal • Inauspicious"
-        val rahuTimeStr = "${formatClockTime(rahuStartMins, isHindi)} - ${formatClockTime(rahuEndMins, isHindi)}"
+        val abhijitStartMins = middayMins - abhijitHalfWidth
+        val abhijitEndMins = middayMins + abhijitHalfWidth
 
         return PanchangData(
             tithiName = tithiName,
             tithiSub = pakshaLabel,
-            sunrise = sunriseStr,
-            sunset = sunsetStr,
+            sunrise = formatClockTime(sunTimes.sunriseMins, isHindi),
+            sunset = formatClockTime(sunTimes.sunsetMins, isHindi),
             vara = varaText,
             nakshatraName = nakshatraBaseName,
             nakshatraSub = nakshatraSub,
-            abhijitTitle = abhijitTitle,
-            abhijitTime = abhijitTimeStr,
-            rahuKaalTitle = rahuTitle,
-            rahuKaalTime = rahuTimeStr,
+            abhijitTitle = if (isHindi) "अभिजीत मुहूर्त • शुभ" else "Abhijit Muhurat • Auspicious",
+            abhijitTime = "${formatClockTime(abhijitStartMins, isHindi)} - ${formatClockTime(abhijitEndMins, isHindi)}",
+            rahuKaalTitle = if (isHindi) "राहु काल • अशुभ" else "Rahu Kaal • Inauspicious",
+            rahuKaalTime = "${formatClockTime(rahuStartMins, isHindi)} - ${formatClockTime(rahuEndMins, isHindi)}",
         )
     }
 }
