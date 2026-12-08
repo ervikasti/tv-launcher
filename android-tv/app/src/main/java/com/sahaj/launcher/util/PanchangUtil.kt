@@ -6,6 +6,16 @@ import com.sahaj.launcher.i18n.Lang
 import com.sahaj.launcher.i18n.Translator
 import java.util.Calendar
 
+data class TithiWindow(
+    val index: Int, // 1..30
+    val name: String,
+    val nextName: String,
+    val paksha: String,
+    val startsAt: String?, // null if already active at midnight
+    val endsAt: String,
+    val endMillis: Long,
+)
+
 data class PanchangData(
     val tithiName: String,
     val tithiSub: String,
@@ -19,6 +29,7 @@ data class PanchangData(
     val abhijitTime: String,
     val rahuKaalTitle: String,
     val rahuKaalTime: String,
+    val tithisToday: List<TithiWindow> = java.util.Collections.emptyList(),
 )
 
 internal data class SunTimes(
@@ -34,6 +45,7 @@ internal data class SunTimes(
  * Conventions:
  * - Apparent geocentric ecliptic positions with Lahiri (Chitrapaksha) Ayanamsha.
  * - Daily Panchang limbs sampled at exact local sunrise (NOAA solar algorithm).
+ * - tithisToday covers all Tithi transitions across the full 24-hour local civil date.
  * - Tithi = elongation (Moon - Sun) in 12-degree sectors (1..30).
  * - Nakshatra = sidereal Moon longitude in 27 equal sectors + Pada (1..4).
  * - Rahu Kaal and Abhijit Muhurta derived from exact local daylight duration.
@@ -42,6 +54,8 @@ object PanchangUtil {
 
     private const val JD_UNIX_EPOCH = 2440587.5
     private const val DAY_MS = 86400000.0
+    private const val ROOT_TOLERANCE_DAYS = 0.5 / DAY_MS // half a second
+    private const val MAX_ROOT_DAYS = 2.5
 
     private val TITHI_BASE_EN = arrayOf(
         "Pratipada", "Dwitiya", "Tritiya", "Chaturthi", "Panchami",
@@ -99,6 +113,11 @@ object PanchangUtil {
     private fun normalizeDegrees(deg: Double): Double {
         val result = deg % 360.0
         return if (result < 0.0) result + 360.0 else result
+    }
+
+    private fun positiveMod(value: Double, divisor: Double): Double {
+        val result = value % divisor
+        return if (result < 0.0) result + divisor else result
     }
 
     private fun toRad(deg: Double): Double = Math.toRadians(deg)
@@ -168,6 +187,143 @@ object PanchangUtil {
         val nutation = -0.00478 * Math.sin(omega)
 
         return normalizeDegrees(lPrime + deltaL + nutation)
+    }
+
+    /** Moon - Sun elongation in degrees (0..360). Ayanamsha cancels out. */
+    private fun getElongation(jd: Double): Double {
+        return normalizeDegrees(getApparentMoonLongitude(jd) - getApparentSunLongitude(jd))
+    }
+
+    /**
+     * Find the next 12-degree Tithi boundary after startJD using relative-advance
+     * bracketing and binary search (immune to 360-degree wrap-around).
+     */
+    private fun findNextTithiBoundary(startJD: Double): Double {
+        val sectorWidth = 12.0
+        val startAngle = getElongation(startJD)
+        val remainder = positiveMod(startAngle, sectorWidth)
+        var requiredAdvance = sectorWidth - remainder
+        if (requiredAdvance < 1e-9) requiredAdvance = sectorWidth
+
+        fun advanceAt(jd: Double): Double = normalizeDegrees(getElongation(jd) - startAngle)
+
+        var low = startJD
+        var high = startJD + 0.25
+        while (high - startJD <= MAX_ROOT_DAYS && advanceAt(high) < requiredAdvance) {
+            high += 0.25
+        }
+
+        var iter = 0
+        while (iter < 64 && high - low > ROOT_TOLERANCE_DAYS) {
+            val mid = (low + high) / 2.0
+            if (advanceAt(mid) < requiredAdvance) low = mid else high = mid
+            iter += 1
+        }
+        return (low + high) / 2.0
+    }
+
+    private fun getTithiName(tithiIdx: Int, isHindi: Boolean): String {
+        val pakshaIsShukla = tithiIdx < 15
+        val localTithiIdx = tithiIdx % 15
+        return when (tithiIdx) {
+            14 -> if (isHindi) "पूर्णिमा" else "Purnima"
+            29 -> if (isHindi) "अमावस्या" else "Amavasya"
+            else -> {
+                val base = if (isHindi) TITHI_BASE_HI[localTithiIdx] else TITHI_BASE_EN[localTithiIdx]
+                val prefix = if (pakshaIsShukla) {
+                    if (isHindi) "शुक्ल" else "Shukla"
+                } else {
+                    if (isHindi) "कृष्ण" else "Krishna"
+                }
+                "$prefix $base"
+            }
+        }
+    }
+
+    private fun formatDateTime(timestampMs: Long, isHindi: Boolean): String {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = timestampMs
+
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val month = cal.get(Calendar.MONTH)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val min = cal.get(Calendar.MINUTE)
+
+        val displayH = if (hour % 12 == 0) 12 else hour % 12
+        val mm = if (min < 10) "0$min" else "$min"
+
+        return if (isHindi) {
+            val monthStr = MONTHS_HI[month]
+            val periodStr = when {
+                hour in 4..11 -> "प्रातः"
+                hour in 12..15 -> "दोपहर"
+                hour in 16..19 -> "सायं"
+                else -> "रात्रि"
+            }
+            "$day $monthStr, $periodStr $displayH:$mm"
+        } else {
+            val monthStr = MONTHS_EN[month]
+            val periodStr = if (hour >= 12) "PM" else "AM"
+            "$day $monthStr, $displayH:$mm $periodStr"
+        }
+    }
+
+    private fun formatTithiEndsAt(timestampMs: Long, isHindi: Boolean): String {
+        val formatted = formatDateTime(timestampMs, isHindi)
+        return if (isHindi) "$formatted तक" else "$formatted till"
+    }
+
+    /** Collect every Tithi active between startJD and endJD with exact end timestamps. */
+    private fun getTithisInWindow(startJD: Double, endJD: Double, isHindi: Boolean): List<TithiWindow> {
+        val tithis = java.util.ArrayList<TithiWindow>()
+        var cursorJD = startJD
+        var currentStartMillis: Long? = null
+
+        while (cursorJD < endJD) {
+            val angle = getElongation(cursorJD)
+            val index = Math.min(29, Math.floor((angle + 1e-10) / 12.0).toInt())
+            val nextIndex = (index + 1) % 30
+            val tithiEndJD = findNextTithiBoundary(cursorJD)
+            val endMillis = Math.round((tithiEndJD - JD_UNIX_EPOCH) * DAY_MS)
+
+            val paksha = if (index < 15) {
+                if (isHindi) "शुक्ल" else "Shukla"
+            } else {
+                if (isHindi) "कृष्ण" else "Krishna"
+            }
+
+            tithis.add(
+                TithiWindow(
+                    index = index + 1,
+                    name = getTithiName(index, isHindi),
+                    nextName = getTithiName(nextIndex, isHindi),
+                    paksha = paksha,
+                    startsAt = if (currentStartMillis != null) formatDateTime(currentStartMillis, isHindi) else null,
+                    endsAt = formatTithiEndsAt(endMillis, isHindi),
+                    endMillis = endMillis
+                )
+            )
+
+            currentStartMillis = endMillis
+            // Nudge 1 second past the boundary to avoid landing on the same sector.
+            cursorJD = tithiEndJD + (1.0 / 86400.0)
+        }
+
+        return tithis
+    }
+
+    /** Pick the currently active Tithi from a tithisToday list without recalculating. */
+    fun getActiveTithi(
+        tithisToday: List<TithiWindow>,
+        nowMs: Long = System.currentTimeMillis(),
+    ): TithiWindow? {
+        if (tithisToday.isEmpty()) return null
+        for (tithi in tithisToday) {
+            if (nowMs < tithi.endMillis) {
+                return tithi
+            }
+        }
+        return tithisToday[tithisToday.size - 1]
     }
 
     /**
@@ -251,36 +407,6 @@ object PanchangUtil {
         }
     }
 
-    private fun calculateTithiEndJD(
-        jdSunrise: Double,
-        tithiIdx: Int,
-    ): Double {
-        val targetElongation = (tithiIdx + 1) * 12.0
-        var tMin = jdSunrise
-        var tMax = jdSunrise + 1.6
-
-        for (i in 0..16) {
-            val mid = (tMin + tMax) / 2.0
-            val ayanamsha = getLahiriAyanamsha(mid)
-            val sunSid = normalizeDegrees(getApparentSunLongitude(mid) - ayanamsha)
-            val moonSid = normalizeDegrees(getApparentMoonLongitude(mid) - ayanamsha)
-            val elong = normalizeDegrees(moonSid - sunSid)
-
-            val currentElong = if (targetElongation == 360.0 && elong < 180.0) {
-                elong + 360.0
-            } else {
-                elong
-            }
-
-            if (currentElong < targetElongation) {
-                tMin = mid
-            } else {
-                tMax = mid
-            }
-        }
-        return (tMin + tMax) / 2.0
-    }
-
     fun getTodayPanchang(location: PlaceLocation): PanchangData {
         return getTodayPanchang(location.latitude, location.longitude)
     }
@@ -290,16 +416,23 @@ object PanchangUtil {
         val targetLon = lon ?: PlaceLocations.DEFAULT.longitude
 
         val localCal = Calendar.getInstance()
+        val nowMs = localCal.timeInMillis
         val isHindi = Translator.language == Lang.HI
 
         val dayOfWeekIndex = localCal.get(Calendar.DAY_OF_WEEK) - 1 // 0 = Sunday ... 6 = Saturday
 
-        // Local midnight timestamp for today
+        // Local midnight timestamps for today and tomorrow
         val midnightCal = localCal.clone() as Calendar
         midnightCal.set(Calendar.HOUR_OF_DAY, 0)
         midnightCal.set(Calendar.MINUTE, 0)
         midnightCal.set(Calendar.SECOND, 0)
         midnightCal.set(Calendar.MILLISECOND, 0)
+
+        val nextMidnightCal = midnightCal.clone() as Calendar
+        nextMidnightCal.add(Calendar.DAY_OF_MONTH, 1)
+
+        val localMidnightJD = JD_UNIX_EPOCH + (midnightCal.timeInMillis.toDouble() / DAY_MS)
+        val nextMidnightJD = JD_UNIX_EPOCH + (nextMidnightCal.timeInMillis.toDouble() / DAY_MS)
 
         val tzOffsetHours = localCal.timeZone.getOffset(midnightCal.timeInMillis).toDouble() / 3600000.0
 
@@ -311,61 +444,15 @@ object PanchangUtil {
             tzOffsetHours = tzOffsetHours
         )
 
-        // 2. Sample sidereal positions at exact sunrise JD
+        // 2. Full 24-hour Tithi timeline + currently active Tithi
+        val tithisToday = getTithisInWindow(localMidnightJD, nextMidnightJD, isHindi)
+        val activeTithi = getActiveTithi(tithisToday, nowMs) ?: tithisToday[0]
+
+        // 3. Nakshatra = Sidereal Moon longitude at sunrise in 27 sectors + Pada (1..4)
         val jdSunrise = sunTimes.sunriseJD
         val ayanamsha = getLahiriAyanamsha(jdSunrise)
-        val sunSidereal = normalizeDegrees(getApparentSunLongitude(jdSunrise) - ayanamsha)
         val moonSidereal = normalizeDegrees(getApparentMoonLongitude(jdSunrise) - ayanamsha)
 
-        // 3. Tithi = elongation (Moon - Sun) in 12-degree sectors (0..29)
-        val elongation = normalizeDegrees(moonSidereal - sunSidereal)
-        val tithiIdx = Math.min(29, Math.floor((elongation + 1e-10) / 12.0).toInt())
-        val pakshaIsShukla = tithiIdx < 15
-        val localTithiIdx = tithiIdx % 15
-
-        val endJD = calculateTithiEndJD(jdSunrise, tithiIdx)
-        val endTimestampMs = Math.round((endJD - JD_UNIX_EPOCH) * DAY_MS)
-        val endCal = Calendar.getInstance()
-        endCal.timeInMillis = endTimestampMs
-
-        val endDay = endCal.get(Calendar.DAY_OF_MONTH)
-        val endMonth = endCal.get(Calendar.MONTH)
-        val endHour = endCal.get(Calendar.HOUR_OF_DAY)
-        val endMin = endCal.get(Calendar.MINUTE)
-
-        val displayH = if (endHour % 12 == 0) 12 else endHour % 12
-        val mm = if (endMin < 10) "0$endMin" else "$endMin"
-
-        val tithiEndsAt = if (isHindi) {
-            val monthStr = MONTHS_HI[endMonth]
-            val periodStr = when {
-                endHour in 4..11 -> "प्रातः"
-                endHour in 12..15 -> "दोपहर"
-                endHour in 16..19 -> "सायं"
-                else -> "रात्रि"
-            }
-            "$endDay $monthStr, $periodStr $displayH:$mm तक"
-        } else {
-            val monthStr = MONTHS_EN[endMonth]
-            val periodStr = if (endHour >= 12) "PM" else "AM"
-            "$endDay $monthStr, $displayH:$mm $periodStr till"
-        }
-
-        val tithiName = when {
-            tithiIdx == 14 -> if (isHindi) "पूर्णिमा" else "Purnima"
-            tithiIdx == 29 -> if (isHindi) "अमावस्या" else "Amavasya"
-            else -> {
-                val base = if (isHindi) TITHI_BASE_HI[localTithiIdx] else TITHI_BASE_EN[localTithiIdx]
-                val prefix = if (pakshaIsShukla) {
-                    if (isHindi) "शुक्ल" else "Shukla"
-                } else {
-                    if (isHindi) "कृष्ण" else "Krishna"
-                }
-                "$prefix $base"
-            }
-        }
-
-        // 4. Nakshatra = Sidereal Moon longitude in 27 sectors + Pada (1..4)
         val nakshatraWidth = 360.0 / 27.0
         val nakshatraIdx = Math.min(26, Math.floor((moonSidereal + 1e-10) / nakshatraWidth).toInt())
         val nakshatraBaseName = if (isHindi) NAKSHATRAS_HI[nakshatraIdx] else NAKSHATRAS_EN[nakshatraIdx]
@@ -374,10 +461,10 @@ object PanchangUtil {
         val pada = Math.min(4, Math.floor(degInNakshatra / (nakshatraWidth / 4.0)).toInt() + 1)
         val nakshatraSub = if (isHindi) "चरण $pada" else "Pada $pada"
 
-        // 5. Vara
+        // 4. Vara
         val varaText = if (isHindi) VARAS_HI[dayOfWeekIndex] else VARAS_EN[dayOfWeekIndex]
 
-        // 6. Day Periods: Rahu Kaal & Abhijit Muhurta (exact Double math)
+        // 5. Day Periods: Rahu Kaal & Abhijit Muhurta (exact Double math)
         val daylightDuration = sunTimes.sunsetMins - sunTimes.sunriseMins
         val eighth = daylightDuration / 8.0
 
@@ -391,9 +478,9 @@ object PanchangUtil {
         val abhijitEndMins = middayMins + abhijitHalfWidth
 
         return PanchangData(
-            tithiName = tithiName,
-            tithiSub = tithiEndsAt,
-            tithiEndsAt = tithiEndsAt,
+            tithiName = activeTithi.name,
+            tithiSub = activeTithi.endsAt,
+            tithiEndsAt = activeTithi.endsAt,
             sunrise = formatClockTime(sunTimes.sunriseMins, isHindi),
             sunset = formatClockTime(sunTimes.sunsetMins, isHindi),
             vara = varaText,
@@ -403,6 +490,7 @@ object PanchangUtil {
             abhijitTime = "${formatClockTime(abhijitStartMins, isHindi)} - ${formatClockTime(abhijitEndMins, isHindi)}",
             rahuKaalTitle = if (isHindi) "राहु काल • अशुभ" else "Rahu Kaal • Inauspicious",
             rahuKaalTime = "${formatClockTime(rahuStartMins, isHindi)} - ${formatClockTime(rahuEndMins, isHindi)}",
+            tithisToday = tithisToday,
         )
     }
 }
